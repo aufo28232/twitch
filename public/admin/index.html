@@ -1,0 +1,533 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>Sorteio — Painel Admin</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"/>
+<link href="https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&family=Syne:wght@700;800&display=swap" rel="stylesheet"/>
+<style>
+  :root {
+    --bg:       #0a0a0f;
+    --surface:  #12121a;
+    --border:   #1e1e2e;
+    --accent:   #7fff6e;
+    --accent2:  #ff6b6b;
+    --accent3:  #6eb5ff;
+    --text:     #e8e8f0;
+    --muted:    #55556a;
+    --radius:   8px;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'Space Mono', monospace;
+    min-height: 100vh;
+    overflow-x: hidden;
+  }
+
+  /* grid de ruído sutil */
+  body::before {
+    content: '';
+    position: fixed; inset: 0;
+    background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.04'/%3E%3C/svg%3E");
+    pointer-events: none; z-index: 0;
+  }
+
+  header {
+    padding: 28px 40px;
+    border-bottom: 1px solid var(--border);
+    display: flex; align-items: center; gap: 16px;
+    position: relative; z-index: 1;
+  }
+
+  .logo {
+    font-family: 'Syne', sans-serif;
+    font-size: 22px; font-weight: 800;
+    letter-spacing: -0.5px;
+  }
+  .logo span { color: var(--accent); }
+
+  .status-badge {
+    margin-left: auto;
+    display: flex; align-items: center; gap: 8px;
+    font-size: 12px; letter-spacing: 1px; text-transform: uppercase;
+    padding: 6px 14px;
+    border-radius: 20px;
+    border: 1px solid currentColor;
+    transition: all .3s;
+  }
+  .status-badge.play  { color: var(--accent);  border-color: var(--accent); }
+  .status-badge.pause { color: var(--accent2); border-color: var(--accent2); }
+
+  .dot {
+    width: 8px; height: 8px; border-radius: 50%;
+    background: currentColor;
+    animation: pulse 1.4s infinite;
+  }
+  .status-badge.pause .dot { animation: none; }
+
+  @keyframes pulse {
+    0%,100% { opacity: 1; transform: scale(1); }
+    50%      { opacity: .4; transform: scale(.8); }
+  }
+
+  main {
+    display: grid;
+    grid-template-columns: 1fr 360px;
+    gap: 24px;
+    padding: 32px 40px;
+    max-width: 1400px;
+    margin: 0 auto;
+    position: relative; z-index: 1;
+  }
+
+  /* ── Coluna esquerda ── */
+  .left { display: flex; flex-direction: column; gap: 20px; }
+
+  .controls {
+    display: flex; gap: 12px; flex-wrap: wrap;
+  }
+
+  button {
+    font-family: 'Space Mono', monospace;
+    font-size: 13px; font-weight: 700;
+    letter-spacing: .5px;
+    padding: 12px 24px;
+    border: none; border-radius: var(--radius);
+    cursor: pointer;
+    transition: transform .15s, opacity .15s, box-shadow .15s;
+    text-transform: uppercase;
+  }
+  button:hover  { transform: translateY(-2px); opacity: .9; }
+  button:active { transform: translateY(0); }
+
+  .btn-play    { background: var(--accent);  color: #0a0a0f; }
+  .btn-pause   { background: var(--accent2); color: #0a0a0f; }
+  .btn-sortear {
+    background: var(--accent3); color: #0a0a0f;
+    flex: 1; font-size: 15px; padding: 16px 32px;
+    box-shadow: 0 0 24px rgba(110,181,255,.25);
+  }
+  .btn-limpar  { background: var(--surface); color: var(--muted); border: 1px solid var(--border); }
+
+  button:disabled { opacity: .35; cursor: not-allowed; transform: none !important; }
+
+  /* Lista */
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    overflow: hidden;
+  }
+
+  .card-header {
+    padding: 16px 20px;
+    border-bottom: 1px solid var(--border);
+    display: flex; align-items: center; gap: 10px;
+    font-size: 11px; letter-spacing: 1.5px; text-transform: uppercase;
+    color: var(--muted);
+  }
+
+  .count-badge {
+    margin-left: auto;
+    background: var(--accent);
+    color: #0a0a0f;
+    font-size: 11px; font-weight: 700;
+    padding: 2px 10px; border-radius: 20px;
+  }
+
+  .list-wrap {
+    max-height: 460px;
+    overflow-y: auto;
+  }
+  .list-wrap::-webkit-scrollbar { width: 4px; }
+  .list-wrap::-webkit-scrollbar-track { background: transparent; }
+  .list-wrap::-webkit-scrollbar-thumb { background: var(--border); border-radius: 4px; }
+
+  .empty {
+    padding: 48px 20px;
+    text-align: center;
+    color: var(--muted);
+    font-size: 13px;
+    line-height: 2;
+  }
+
+  .part-row {
+    display: flex; align-items: center; gap: 12px;
+    padding: 10px 20px;
+    border-bottom: 1px solid var(--border);
+    font-size: 13px;
+    animation: slideIn .25s ease;
+    transition: background .15s;
+  }
+  .part-row:last-child { border-bottom: none; }
+  .part-row:hover { background: rgba(255,255,255,.03); }
+
+  @keyframes slideIn {
+    from { opacity: 0; transform: translateX(-8px); }
+    to   { opacity: 1; transform: translateX(0); }
+  }
+
+  .part-num {
+    color: var(--muted); font-size: 11px;
+    min-width: 28px; text-align: right;
+  }
+  .part-nick { color: var(--text); flex: 1; }
+  .part-id   {
+    color: var(--accent); font-size: 12px;
+    background: rgba(127,255,110,.08);
+    padding: 2px 8px; border-radius: 4px;
+  }
+
+  /* ── Coluna direita ── */
+  .right { display: flex; flex-direction: column; gap: 20px; }
+
+  .stat-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 24px;
+    text-align: center;
+  }
+  .stat-num {
+    font-family: 'Syne', sans-serif;
+    font-size: 56px; font-weight: 800;
+    color: var(--accent);
+    line-height: 1;
+    transition: all .3s;
+  }
+  .stat-label {
+    color: var(--muted); font-size: 11px;
+    letter-spacing: 1.5px; text-transform: uppercase;
+    margin-top: 6px;
+  }
+
+  /* ── Ganhador card ── */
+  .winner-card {
+    background: var(--surface);
+    border: 1px solid var(--accent3);
+    border-radius: var(--radius);
+    padding: 24px;
+    text-align: center;
+    display: none;
+    box-shadow: 0 0 32px rgba(110,181,255,.12);
+  }
+  .winner-card.show { display: block; }
+
+  .winner-label {
+    font-size: 11px; letter-spacing: 2px; text-transform: uppercase;
+    color: var(--accent3); margin-bottom: 16px;
+  }
+  .winner-nick {
+    font-family: 'Syne', sans-serif;
+    font-size: 28px; font-weight: 800;
+    color: var(--text); margin-bottom: 8px;
+    word-break: break-all;
+  }
+  .winner-id {
+    font-size: 20px; color: var(--accent);
+    letter-spacing: 2px;
+  }
+  .winner-trophy { font-size: 40px; margin-bottom: 12px; }
+
+  /* ── Modal ── */
+  .modal-bg {
+    position: fixed; inset: 0;
+    background: rgba(0,0,0,.7);
+    backdrop-filter: blur(4px);
+    display: flex; align-items: center; justify-content: center;
+    z-index: 100;
+    opacity: 0; pointer-events: none;
+    transition: opacity .3s;
+  }
+  .modal-bg.show { opacity: 1; pointer-events: all; }
+
+  .modal {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 32px;
+    max-width: 380px; width: 90%;
+    text-align: center;
+    transform: scale(.9);
+    transition: transform .3s;
+  }
+  .modal-bg.show .modal { transform: scale(1); }
+
+  .modal h3 {
+    font-family: 'Syne', sans-serif;
+    font-size: 20px; margin-bottom: 10px;
+  }
+  .modal p { color: var(--muted); font-size: 13px; line-height: 1.7; margin-bottom: 24px; }
+
+  .modal-btns { display: flex; gap: 12px; justify-content: center; }
+  .btn-confirmar { background: var(--accent2); color: #0a0a0f; }
+  .btn-cancelar  { background: var(--surface); color: var(--muted); border: 1px solid var(--border); }
+
+  /* ── Log ── */
+  .log-card .list-wrap { max-height: 160px; }
+  .log-row {
+    padding: 6px 16px;
+    font-size: 11px;
+    color: var(--muted);
+    border-bottom: 1px solid var(--border);
+    display: flex; gap: 8px;
+  }
+  .log-row:last-child { border-bottom: none; }
+  .log-time { color: #333; min-width: 58px; }
+  .log-row.ok   .log-msg { color: var(--accent); }
+  .log-row.dup  .log-msg { color: var(--muted); }
+  .log-row.info .log-msg { color: var(--accent3); }
+
+  /* ws indicator */
+  .ws-dot {
+    width: 8px; height: 8px; border-radius: 50%;
+    background: var(--accent2); margin-right: 6px;
+    display: inline-block; vertical-align: middle;
+    transition: background .3s;
+  }
+  .ws-dot.ok { background: var(--accent); }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="logo">twitch<span>.</span>sorteio</div>
+  <div id="statusBadge" class="status-badge play">
+    <span class="dot"></span>
+    <span id="statusText">coletando</span>
+  </div>
+</header>
+
+<main>
+  <!-- Esquerda -->
+  <div class="left">
+    <div class="controls">
+      <button class="btn-play"  id="btnPlay"  onclick="apiPlay()">▶ Play</button>
+      <button class="btn-pause" id="btnPause" onclick="apiPause()">⏸ Pause</button>
+      <button class="btn-sortear" id="btnSortear" onclick="apiSortear()">🎲 Sortear</button>
+      <button class="btn-limpar" onclick="pedirLimpar()">🗑 Limpar lista</button>
+    </div>
+
+    <div class="card">
+      <div class="card-header">
+        Participantes
+        <span class="count-badge" id="countBadge">0</span>
+      </div>
+      <div class="list-wrap" id="listWrap">
+        <div class="empty" id="emptyMsg">Nenhum participante ainda.<br/>Aguardando mensagens no chat...</div>
+      </div>
+    </div>
+
+    <div class="card log-card">
+      <div class="card-header">
+        <span class="ws-dot" id="wsDot"></span> Log em tempo real
+      </div>
+      <div class="list-wrap" id="logWrap"></div>
+    </div>
+  </div>
+
+  <!-- Direita -->
+  <div class="right">
+    <div class="stat-card">
+      <div class="stat-num" id="statNum">0</div>
+      <div class="stat-label">participantes na lista</div>
+    </div>
+
+    <div class="winner-card" id="winnerCard">
+      <div class="winner-trophy">🏆</div>
+      <div class="winner-label">Ganhador do sorteio</div>
+      <div class="winner-nick" id="winnerNick">—</div>
+      <div class="winner-id"   id="winnerId">—</div>
+    </div>
+
+    <div class="card">
+      <div class="card-header">Sobre</div>
+      <div style="padding:16px 20px; font-size:12px; color:var(--muted); line-height:2">
+        Bot lê mensagens com IDs de 8 dígitos (começa com 2).<br/>
+        IDs duplicados são ignorados automaticamente.<br/>
+        <br/>
+        <a href="/overlay" target="_blank" style="color:var(--accent3)">→ Abrir overlay</a>
+      </div>
+    </div>
+  </div>
+</main>
+
+<!-- Modal limpar -->
+<div class="modal-bg" id="modalLimpar">
+  <div class="modal">
+    <h3>Limpar lista?</h3>
+    <p>Isso vai remover todos os <strong id="modalCount">0</strong> participantes da lista atual. Esta ação não pode ser desfeita.</p>
+    <div class="modal-btns">
+      <button class="btn-cancelar" onclick="fecharModal()">Cancelar</button>
+      <button class="btn-confirmar" onclick="confirmarLimpar()">Limpar tudo</button>
+    </div>
+  </div>
+</div>
+
+<script>
+  let participantes = [];
+  let coletando     = true;
+
+  // ─── WebSocket ─────────────────────────────────────────────────────────────
+  let ws;
+  function conectarWS() {
+    ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}`);
+
+    ws.onopen = () => {
+      document.getElementById('wsDot').classList.add('ok');
+      addLog('info', 'Conectado ao servidor');
+    };
+
+    ws.onclose = () => {
+      document.getElementById('wsDot').classList.remove('ok');
+      addLog('dup', 'Desconectado — reconectando...');
+      setTimeout(conectarWS, 2000);
+    };
+
+    ws.onmessage = e => {
+      const msg = JSON.parse(e.data);
+      handleMsg(msg);
+    };
+  }
+
+  function handleMsg(msg) {
+    switch (msg.type) {
+      case 'STATE':
+        coletando    = msg.coletando;
+        participantes = msg.participantes || [];
+        renderLista();
+        atualizarStatus();
+        if (msg.ganhador) mostrarGanhador(msg.ganhador);
+        break;
+
+      case 'NOVO_PARTICIPANTE':
+        participantes.push(msg.participante);
+        renderLista();
+        addLog('ok', `${msg.participante.nick} → ${msg.participante.id_jogo}`);
+        break;
+
+      case 'PLAY':
+        coletando = true;
+        atualizarStatus();
+        addLog('info', 'Coleta iniciada');
+        break;
+
+      case 'PAUSE':
+        coletando = false;
+        atualizarStatus();
+        addLog('info', 'Coleta pausada');
+        break;
+
+      case 'GANHADOR':
+        mostrarGanhador(msg.ganhador);
+        coletando = false;
+        atualizarStatus();
+        addLog('info', `Sorteado: ${msg.ganhador.nick}`);
+        break;
+
+      case 'LIMPAR':
+        participantes = [];
+        renderLista();
+        document.getElementById('winnerCard').classList.remove('show');
+        atualizarStatus();
+        addLog('info', 'Lista limpa');
+        break;
+    }
+  }
+
+  // ─── Render ─────────────────────────────────────────────────────────────────
+  function renderLista() {
+    const wrap  = document.getElementById('listWrap');
+    const empty = document.getElementById('emptyMsg');
+    document.getElementById('countBadge').textContent = participantes.length;
+    document.getElementById('statNum').textContent    = participantes.length;
+
+    if (participantes.length === 0) {
+      wrap.innerHTML = '';
+      wrap.appendChild(empty);
+      return;
+    }
+    if (empty.parentNode) empty.remove();
+
+    wrap.innerHTML = participantes.map((p, i) => `
+      <div class="part-row">
+        <span class="part-num">${i + 1}</span>
+        <span class="part-nick">${escHtml(p.nick)}</span>
+        <span class="part-id">${escHtml(p.id_jogo)}</span>
+      </div>
+    `).join('');
+
+    // scroll para o último
+    wrap.scrollTop = wrap.scrollHeight;
+  }
+
+  function atualizarStatus() {
+    const badge = document.getElementById('statusBadge');
+    const text  = document.getElementById('statusText');
+    badge.className = `status-badge ${coletando ? 'play' : 'pause'}`;
+    text.textContent = coletando ? 'coletando' : 'pausado';
+  }
+
+  function mostrarGanhador(g) {
+    const card = document.getElementById('winnerCard');
+    document.getElementById('winnerNick').textContent = g.nick;
+    document.getElementById('winnerId').textContent   = g.id_jogo;
+    card.classList.remove('show');
+    void card.offsetWidth;
+    card.classList.add('show');
+  }
+
+  // ─── API calls ──────────────────────────────────────────────────────────────
+  async function apiPlay()  { await fetch('/api/play',  { method: 'POST' }); }
+  async function apiPause() { await fetch('/api/pause', { method: 'POST' }); }
+
+  async function apiSortear() {
+    const btn = document.getElementById('btnSortear');
+    btn.disabled = true;
+    btn.textContent = '🎲 Sorteando...';
+    await fetch('/api/sortear', { method: 'POST' });
+    setTimeout(() => {
+      btn.disabled = false;
+      btn.textContent = '🎲 Sortear';
+    }, 2000);
+  }
+
+  function pedirLimpar() {
+    document.getElementById('modalCount').textContent = participantes.length;
+    document.getElementById('modalLimpar').classList.add('show');
+  }
+
+  function fecharModal() {
+    document.getElementById('modalLimpar').classList.remove('show');
+  }
+
+  async function confirmarLimpar() {
+    fecharModal();
+    await fetch('/api/limpar', { method: 'POST' });
+  }
+
+  // ─── Log ────────────────────────────────────────────────────────────────────
+  function addLog(tipo, msg) {
+    const wrap = document.getElementById('logWrap');
+    const now  = new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+    const row  = document.createElement('div');
+    row.className = `log-row ${tipo}`;
+    row.innerHTML = `<span class="log-time">${now}</span><span class="log-msg">${escHtml(msg)}</span>`;
+    wrap.prepend(row);
+    // mantém só os 50 últimos
+    while (wrap.children.length > 50) wrap.removeChild(wrap.lastChild);
+  }
+
+  function escHtml(s) {
+    return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+  }
+
+  conectarWS();
+</script>
+</body>
+</html>

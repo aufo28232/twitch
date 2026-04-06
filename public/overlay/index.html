@@ -1,0 +1,291 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8"/>
+<title>Overlay — Sorteio</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"/>
+<link href="https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&family=Syne:wght@700;800&display=swap" rel="stylesheet"/>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    background: transparent;
+    font-family: 'Space Mono', monospace;
+    padding: 20px;
+    /* Para o OBS: fundo transparente funciona com chroma key ou "window capture" */
+  }
+
+  /* ── Painel de participantes ── */
+  .panel {
+    width: 320px;
+    background: rgba(10, 10, 15, 0.88);
+    border: 1px solid rgba(255,255,255,.1);
+    border-radius: 12px;
+    overflow: hidden;
+    backdrop-filter: blur(12px);
+    box-shadow: 0 8px 32px rgba(0,0,0,.5);
+  }
+
+  .panel-header {
+    padding: 12px 16px;
+    display: flex; align-items: center; gap: 8px;
+    border-bottom: 1px solid rgba(255,255,255,.07);
+    background: rgba(255,255,255,.03);
+  }
+
+  .panel-title {
+    font-family: 'Syne', sans-serif;
+    font-size: 13px; font-weight: 800;
+    color: #fff; letter-spacing: .5px;
+  }
+
+  .status-pill {
+    margin-left: auto;
+    font-size: 10px; letter-spacing: 1px; text-transform: uppercase;
+    padding: 3px 10px; border-radius: 20px;
+    display: flex; align-items: center; gap: 5px;
+  }
+  .status-pill.play  { background: rgba(127,255,110,.15); color: #7fff6e; }
+  .status-pill.pause { background: rgba(255,107,107,.15); color: #ff6b6b; }
+
+  .dot-anim {
+    width: 6px; height: 6px; border-radius: 50%;
+    background: currentColor;
+    animation: pulse 1.4s infinite;
+  }
+  .status-pill.pause .dot-anim { animation: none; opacity: .5; }
+
+  @keyframes pulse {
+    0%,100% { opacity: 1; }
+    50%      { opacity: .3; }
+  }
+
+  .count-row {
+    padding: 8px 16px;
+    font-size: 11px; color: rgba(255,255,255,.4);
+    letter-spacing: .5px;
+    border-bottom: 1px solid rgba(255,255,255,.05);
+  }
+  .count-row span { color: #7fff6e; font-weight: 700; }
+
+  .list {
+    max-height: 340px;
+    overflow: hidden; /* overlay não tem scroll */
+  }
+
+  .item {
+    display: flex; align-items: center; gap: 10px;
+    padding: 7px 16px;
+    border-bottom: 1px solid rgba(255,255,255,.04);
+    font-size: 12px;
+    animation: fadeSlide .3s ease;
+  }
+  .item:last-child { border-bottom: none; }
+
+  @keyframes fadeSlide {
+    from { opacity: 0; transform: translateY(-6px); }
+    to   { opacity: 1; transform: translateY(0); }
+  }
+
+  .item-num  { color: rgba(255,255,255,.2); font-size: 10px; min-width: 22px; text-align: right; }
+  .item-nick { color: #e8e8f0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .item-id   {
+    color: #7fff6e; font-size: 11px;
+    background: rgba(127,255,110,.1);
+    padding: 1px 7px; border-radius: 4px;
+    white-space: nowrap;
+  }
+
+  /* ── Ganhador overlay ── */
+  .winner-overlay {
+    position: fixed; inset: 0;
+    display: flex; align-items: center; justify-content: center;
+    pointer-events: none;
+    opacity: 0;
+  }
+
+  .winner-box {
+    background: rgba(10,10,15,.95);
+    border: 2px solid #6eb5ff;
+    border-radius: 16px;
+    padding: 40px 56px;
+    text-align: center;
+    box-shadow: 0 0 60px rgba(110,181,255,.3), 0 0 120px rgba(110,181,255,.1);
+    transform: scale(.8);
+    transition: none;
+  }
+
+  .winner-overlay.sorteando {
+    opacity: 1;
+  }
+
+  .winner-overlay.sorteando .winner-box {
+    animation: reveal 3s forwards;
+  }
+
+  @keyframes reveal {
+    0%   { transform: scale(.8); opacity: 0; }
+    10%  { transform: scale(1.05); opacity: 1; }
+    20%  { transform: scale(1); }
+    100% { transform: scale(1); opacity: 1; }
+  }
+
+  .w-emoji  { font-size: 48px; margin-bottom: 12px; }
+  .w-label  {
+    font-size: 11px; letter-spacing: 2px; text-transform: uppercase;
+    color: #6eb5ff; margin-bottom: 14px;
+  }
+  .w-nick {
+    font-family: 'Syne', sans-serif;
+    font-size: 36px; font-weight: 800;
+    color: #fff; margin-bottom: 8px;
+    text-shadow: 0 0 20px rgba(110,181,255,.5);
+  }
+  .w-id {
+    font-size: 22px; color: #7fff6e; letter-spacing: 3px;
+    text-shadow: 0 0 12px rgba(127,255,110,.4);
+  }
+
+  /* Roleta animada de nomes */
+  .roulette {
+    font-family: 'Syne', sans-serif;
+    font-size: 28px; font-weight: 800;
+    color: rgba(255,255,255,.5);
+    min-height: 44px;
+    margin-bottom: 4px;
+    display: none;
+  }
+</style>
+</head>
+<body>
+
+<!-- Painel lateral de participantes -->
+<div class="panel" id="panel">
+  <div class="panel-header">
+    <div class="panel-title">🎟 Sorteio</div>
+    <div class="status-pill play" id="statusPill">
+      <span class="dot-anim"></span>
+      <span id="statusTxt">ao vivo</span>
+    </div>
+  </div>
+  <div class="count-row">
+    <span id="totalTxt">0</span> participantes
+  </div>
+  <div class="list" id="listEl"></div>
+</div>
+
+<!-- Overlay de ganhador (cobre tudo) -->
+<div class="winner-overlay" id="winnerOverlay">
+  <div class="winner-box">
+    <div class="w-emoji">🏆</div>
+    <div class="w-label">Ganhador do sorteio</div>
+    <div class="roulette" id="roulette"></div>
+    <div class="w-nick" id="wNick"></div>
+    <div class="w-id"   id="wId"></div>
+  </div>
+</div>
+
+<script>
+  let participantes = [];
+  const MAX_VISIBLE = 10; // quantos mostrar no painel da overlay
+
+  let ws;
+  function conectar() {
+    ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}`);
+    ws.onopen  = () => {};
+    ws.onclose = () => setTimeout(conectar, 2000);
+    ws.onmessage = e => {
+      const msg = JSON.parse(e.data);
+      handle(msg);
+    };
+  }
+
+  function handle(msg) {
+    switch (msg.type) {
+      case 'STATE':
+        participantes = msg.participantes || [];
+        render();
+        setStatus(msg.coletando);
+        if (msg.ganhador) animarGanhador(msg.ganhador, []);
+        break;
+      case 'NOVO_PARTICIPANTE':
+        participantes.push(msg.participante);
+        render();
+        break;
+      case 'PLAY':
+        setStatus(true);
+        break;
+      case 'PAUSE':
+        setStatus(false);
+        break;
+      case 'GANHADOR':
+        animarGanhador(msg.ganhador, participantes.map(p => p.nick));
+        setStatus(false);
+        break;
+      case 'LIMPAR':
+        participantes = [];
+        render();
+        document.getElementById('winnerOverlay').classList.remove('sorteando');
+        break;
+    }
+  }
+
+  function render() {
+    const el   = document.getElementById('listEl');
+    const tot  = document.getElementById('totalTxt');
+    tot.textContent = participantes.length;
+
+    const visiveis = participantes.slice(-MAX_VISIBLE);
+    el.innerHTML = visiveis.map((p, i) => `
+      <div class="item">
+        <span class="item-num">${participantes.length - visiveis.length + i + 1}</span>
+        <span class="item-nick">${esc(p.nick)}</span>
+        <span class="item-id">${esc(p.id_jogo)}</span>
+      </div>
+    `).join('');
+  }
+
+  function setStatus(play) {
+    const pill = document.getElementById('statusPill');
+    const txt  = document.getElementById('statusTxt');
+    pill.className = `status-pill ${play ? 'play' : 'pause'}`;
+    txt.textContent = play ? 'ao vivo' : 'pausado';
+  }
+
+  function animarGanhador(ganhador, nomes) {
+    const overlay  = document.getElementById('winnerOverlay');
+    const roulette = document.getElementById('roulette');
+    const wNick    = document.getElementById('wNick');
+    const wId      = document.getElementById('wId');
+
+    wNick.textContent = '';
+    wId.textContent   = '';
+    roulette.style.display = 'block';
+    roulette.textContent = '...';
+
+    overlay.classList.add('sorteando');
+
+    const pool = nomes.length > 1 ? nomes : ['???'];
+    let frame = 0;
+    const totalFrames = 40;
+    const interval = setInterval(() => {
+      const r = pool[Math.floor(Math.random() * pool.length)];
+      roulette.textContent = r;
+      frame++;
+      if (frame >= totalFrames) {
+        clearInterval(interval);
+        roulette.style.display = 'none';
+        wNick.textContent = ganhador.nick;
+        wId.textContent   = ganhador.id_jogo;
+      }
+    }, 60);
+  }
+
+  function esc(s) {
+    return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+  }
+
+  conectar();
+</script>
+</body>
+</html>
